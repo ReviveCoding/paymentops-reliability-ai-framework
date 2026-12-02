@@ -83,8 +83,22 @@ def _ece(y: np.ndarray, score: np.ndarray, n_bins: int = 10) -> float:
     return float(value)
 
 
+def _score_summary(y: np.ndarray, score: np.ndarray) -> dict[str, Any]:
+    score = np.clip(np.asarray(score, dtype=float), 0.0, 1.0)
+    return {
+        "pr_auc": _safe_pr_auc(y, score),
+        "roc_auc": _safe_roc_auc(y, score),
+        "brier": float(brier_score_loss(y, score)) if len(np.unique(y)) >= 2 else None,
+        "ece": _ece(y, score),
+    }
+
+
 def _threshold_metrics(
-    y: np.ndarray, score: np.ndarray, threshold: float, review_capacity: float
+    y: np.ndarray,
+    score: np.ndarray,
+    threshold: float,
+    review_capacity: float,
+    score_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     y = np.asarray(y).astype(int)
     score = np.clip(np.asarray(score, dtype=float), 0.0, 1.0)
@@ -92,18 +106,20 @@ def _threshold_metrics(
     positives = max(1, int(y.sum()))
     tp = int(((pred == 1) & (y == 1)).sum())
     fn = int(((pred == 0) & (y == 1)).sum())
+    if score_summary is None:
+        score_summary = _score_summary(y, score)
     return {
         "threshold": float(threshold),
         "rows": int(len(y)),
         "positives": int(y.sum()),
         "positive_rate": float(y.mean()) if len(y) else 0.0,
-        "pr_auc": _safe_pr_auc(y, score),
-        "roc_auc": _safe_roc_auc(y, score),
+        "pr_auc": score_summary["pr_auc"],
+        "roc_auc": score_summary["roc_auc"],
         "f2": float(fbeta_score(y, pred, beta=2, zero_division=0)),
         "precision": float(precision_score(y, pred, zero_division=0)),
         "recall": float(recall_score(y, pred, zero_division=0)),
-        "brier": float(brier_score_loss(y, score)) if len(np.unique(y)) >= 2 else None,
-        "ece": _ece(y, score),
+        "brier": score_summary["brier"],
+        "ece": score_summary["ece"],
         "high_risk_capture": float(tp / positives),
         "false_auto_clear": float(fn / positives),
         "review_burden": float(pred.mean()) if len(pred) else 0.0,
@@ -112,7 +128,10 @@ def _threshold_metrics(
 
 
 def _capacity_metrics(
-    y: np.ndarray, score: np.ndarray, review_capacity: float
+    y: np.ndarray,
+    score: np.ndarray,
+    review_capacity: float,
+    score_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     y = np.asarray(y).astype(int)
     score = np.clip(np.asarray(score, dtype=float), 0.0, 1.0)
@@ -123,15 +142,17 @@ def _capacity_metrics(
     positives = max(1, int(y.sum()))
     capture = float(y[review_mask].sum() / positives)
     false_auto = float(y[~review_mask].sum() / positives)
+    if score_summary is None:
+        score_summary = _score_summary(y, score)
     return {
         "rows": int(len(y)),
         "positives": int(y.sum()),
         "positive_rate": float(y.mean()) if len(y) else 0.0,
         "review_capacity": float(review_capacity),
-        "pr_auc": _safe_pr_auc(y, score),
-        "roc_auc": _safe_roc_auc(y, score),
-        "brier": float(brier_score_loss(y, score)) if len(np.unique(y)) >= 2 else None,
-        "ece": _ece(y, score),
+        "pr_auc": score_summary["pr_auc"],
+        "roc_auc": score_summary["roc_auc"],
+        "brier": score_summary["brier"],
+        "ece": score_summary["ece"],
         "high_risk_capture": capture,
         "false_auto_clear": false_auto,
         "review_burden": float(review_capacity),
@@ -152,10 +173,26 @@ def _choose_threshold(
     review_capacity: float,
     mode: str,
 ) -> dict[str, Any]:
-    candidates = [
-        _threshold_metrics(y_val, score_val, float(t), review_capacity)
+    return _select_threshold(
+        _threshold_grid(y_val, score_val, n_thresholds, review_capacity),
+        review_capacity,
+        mode,
+    )
+
+
+def _threshold_grid(
+    y_val: np.ndarray, score_val: np.ndarray, n_thresholds: int, review_capacity: float
+) -> list[dict[str, Any]]:
+    summary = _score_summary(y_val, score_val)
+    return [
+        _threshold_metrics(y_val, score_val, float(t), review_capacity, summary)
         for t in np.linspace(0.0, 1.0, n_thresholds)
     ]
+
+
+def _select_threshold(
+    candidates: list[dict[str, Any]], review_capacity: float, mode: str
+) -> dict[str, Any]:
     if mode == "maximize_f2":
         best = max(
             candidates,
@@ -446,12 +483,12 @@ def _evaluate_model_scores(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     threshold_rows = []
     best_f2_row = None
+    validation_grid = _threshold_grid(y_val, val_score, n_thresholds, review_capacity)
+    test_summary = _score_summary(y_test, test_score)
     for mode in THRESHOLD_MODES:
-        selected = _choose_threshold(
-            y_val, val_score, n_thresholds, review_capacity, mode
-        )
+        selected = _select_threshold(validation_grid, review_capacity, mode)
         test_metrics = _threshold_metrics(
-            y_test, test_score, selected["threshold"], review_capacity
+            y_test, test_score, selected["threshold"], review_capacity, test_summary
         )
         row = {
             "model": name,
@@ -475,8 +512,8 @@ def _evaluate_model_scores(
         threshold_rows.append(row)
         if mode == "maximize_f2":
             best_f2_row = row
-    cap = _capacity_metrics(y_test, test_score, review_capacity)
-    fixed = _threshold_metrics(y_test, test_score, 0.5, review_capacity)
+    cap = _capacity_metrics(y_test, test_score, review_capacity, test_summary)
+    fixed = _threshold_metrics(y_test, test_score, 0.5, review_capacity, test_summary)
     summary = {
         "model": name,
         "allowed_champion": bool(allowed),
@@ -547,8 +584,9 @@ def _source_slice_eval(
             continue
         y = _labels(frame)
         s = frame["_score_eval"].to_numpy()
-        cap = _capacity_metrics(y, s, review_capacity)
-        fixed = _threshold_metrics(y, s, 0.5, review_capacity)
+        summary = _score_summary(y, s)
+        cap = _capacity_metrics(y, s, review_capacity, summary)
+        fixed = _threshold_metrics(y, s, 0.5, review_capacity, summary)
         rows.append(
             {
                 "model": model_name,
