@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from src.evaluation.metrics import evidence_slot_metrics
 from src.rag.rerank import rerank_by_slot_coverage
-from src.rag.retrieve import retrieve_evidence
+from src.rag.build_index import build_bm25_index
 from src.reliability.abc_evidence_action_correction import deflate_unsupported_evidence
 from src.reliability.evidence_coverage_expansion import (
     REQUIRED_SLOTS,
@@ -15,14 +15,15 @@ from src.utils import DATA_DIR, REPORTS_DIR, read_jsonl, write_json, write_repor
 def evaluate_rag() -> dict:
     docs = read_jsonl(DATA_DIR / "synthetic" / "payment_policy_docs.jsonl")
     cases = read_jsonl(DATA_DIR / "synthetic" / "iso20022_cases.jsonl")[:20]
+    index = build_bm25_index(docs)
     baseline_scores = []
     enhanced_scores = []
     for case in cases:
         query = case["narrative"]
-        base_docs = retrieve_evidence(query, docs, k=1)
-        candidates = retrieve_evidence(query, docs, k=6)
+        candidates = index.retrieve(query, k=6)
+        base_docs = candidates[:1]
         expanded = expand_evidence_coverage(
-            base_docs[:1], rerank_by_slot_coverage(query, candidates), REQUIRED_SLOTS
+            base_docs, rerank_by_slot_coverage(query, candidates), REQUIRED_SLOTS
         )
         corrected = deflate_unsupported_evidence(expanded)
         baseline_scores.append(

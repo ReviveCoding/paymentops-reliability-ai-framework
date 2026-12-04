@@ -85,10 +85,9 @@ def run_payment_agent(case: dict, policy_docs: list[dict]) -> AgentState:
     state["risk_score"] = _score_case(case)
     state["trace"].append({"node": "score_case", "risk_score": state["risk_score"]})
 
-    base_docs = retrieve_evidence(query, policy_docs, k=3)
     candidates = retrieve_evidence(query, policy_docs, k=6)
     expanded = expand_evidence_coverage(
-        base_docs[:1], rerank_by_slot_coverage(query, candidates), REQUIRED_SLOTS
+        candidates[:1], rerank_by_slot_coverage(query, candidates), REQUIRED_SLOTS
     )
     corrected_docs = deflate_unsupported_evidence(expanded)
     state["evidence_docs"] = corrected_docs
