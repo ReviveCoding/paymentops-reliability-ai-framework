@@ -30,16 +30,21 @@ def test_zero_error_is_best_in_every_selector():
     assert not _constrained_champion(rows, [], "perfect")[1][0]["eligible"]
 
 
-@pytest.mark.parametrize("invalid", [None, np.nan, np.inf, True, -0.1, "0", 1.1])
-def test_missing_or_invalid_metrics_cannot_pass(invalid):
-    bad = dict(PERFECT, brier=invalid)
-    assert not _passes_constraints(bad, PERFECT)[0]
-    assert not _passes_constraints(PERFECT, bad)[0]
-    with pytest.raises(ValueError, match="No eligible"):
-        _constrained_champion([dict(SWEEP, model="base", ece=invalid)], [], "base")
+def test_missing_or_invalid_metrics_cannot_pass():
+    for invalid in (None, np.nan, np.inf, True, -0.1, "0", 1.1):
+        bad = dict(PERFECT, brier=invalid)
+        assert not _passes_constraints(bad, PERFECT)[0]
+        assert not _passes_constraints(PERFECT, bad)[0]
+        with pytest.raises(ValueError, match="No eligible"):
+            _constrained_champion([dict(SWEEP, model="base", ece=invalid)], [], "base")
 
 
-def test_test_labels_do_not_choose_champion(tmp_path, monkeypatch):
+def test_test_labels_do_not_choose_champion(tmp_path):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _check_holdout(tmp_path, monkeypatch)
+
+
+def _check_holdout(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     n = 480
     index = np.arange(n)
