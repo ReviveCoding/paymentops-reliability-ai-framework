@@ -396,6 +396,12 @@ def _fit_stacking(
     """Fit base, meta and calibration stages on ordered training subsets."""
     base_end, meta_end = int(len(train) * 0.70), int(len(train) * 0.85)
     train, val_meta, val_cal = train.iloc[:base_end], train.iloc[base_end:meta_end], train.iloc[meta_end:]
+    required_windows = [("base", train), ("meta", val_meta)]
+    if calibrate:
+        required_windows.append(("calibration", val_cal))
+    for stage, window in required_windows:
+        if np.unique(_labels(window)).size < 2:
+            return {"model": name, "reason": f"single_class_{stage}"}
 
     base_models: dict[str, Any] = {}
     val_meta_scores: list[np.ndarray] = []
@@ -409,12 +415,12 @@ def _fit_stacking(
         model.fit(_features(train), _labels(train))
         base_models[base_name] = model
         val_meta_scores.append(_score_model(model, _features(val_meta)))
-        val_cal_scores.append(_score_model(model, _features(val_cal)))
+        if calibrate:
+            val_cal_scores.append(_score_model(model, _features(val_cal)))
         val_full_scores.append(_score_model(model, _features(val)))
         test_scores.append(_score_model(model, _features(test)))
 
     x_meta = np.vstack(val_meta_scores).T
-    x_cal = np.vstack(val_cal_scores).T
     x_val_full = np.vstack(val_full_scores).T
     x_test = np.vstack(test_scores).T
 
@@ -426,12 +432,12 @@ def _fit_stacking(
     )
     meta.fit(x_meta, _labels(val_meta))
 
-    val_cal_score_uncal = meta.predict_proba(x_cal)[:, 1]
     val_full_score_uncal = meta.predict_proba(x_val_full)[:, 1]
     test_score_uncal = meta.predict_proba(x_test)[:, 1]
 
     calibrator = None
-    if calibrate and len(np.unique(_labels(val_cal))) > 1:
+    if calibrate:
+        val_cal_score_uncal = meta.predict_proba(np.vstack(val_cal_scores).T)[:, 1]
         calibrator = SigmoidScoreCalibrator().fit(val_cal_score_uncal, _labels(val_cal))
         val_score = calibrator.predict_score(val_full_score_uncal)
         test_score = calibrator.predict_score(test_score_uncal)
@@ -812,8 +818,6 @@ def main() -> None:
         False,
         models_dir / f"{stamp}_score_level_stacking_text_amount.joblib",
     )
-    model_outputs.append(stack_text_amount)
-    allowed_map[stack_text_amount["name"]] = True
 
     stack_text_safe = _fit_stacking(
         "score_level_stacking_text_safe_numeric",
@@ -832,8 +836,6 @@ def main() -> None:
         False,
         models_dir / f"{stamp}_score_level_stacking_text_safe_numeric.joblib",
     )
-    model_outputs.append(stack_text_safe)
-    allowed_map[stack_text_safe["name"]] = True
 
     calibrated_stack = _fit_stacking(
         "calibrated_stacking_text_safe_numeric",
@@ -852,8 +854,13 @@ def main() -> None:
         True,
         models_dir / f"{stamp}_calibrated_stacking_text_safe_numeric.joblib",
     )
-    model_outputs.append(calibrated_stack)
-    allowed_map[calibrated_stack["name"]] = True
+    skipped_candidates = []
+    for stack in (stack_text_amount, stack_text_safe, calibrated_stack):
+        if "reason" in stack:
+            skipped_candidates.append(stack)
+            continue
+        model_outputs.append(stack)
+        allowed_map[stack["name"]] = True
 
     # Freeze the champion before scoring the held-out period.
     validation_rows, validation_slices = [], []
@@ -961,6 +968,7 @@ def main() -> None:
             "test_positive_rate": float(y_test.mean()),
         },
         "baseline_model": "vanilla_text_only",
+        "skipped_candidates": skipped_candidates,
         "constrained_champion": champion_name,
         "baseline_metrics": baseline,
         "champion_metrics": champion,
@@ -1021,6 +1029,8 @@ def main() -> None:
         "```json\n" + json.dumps(result["temporal_split"], indent=2) + "\n```\n",
         "## Feature ablation and calibrated stacking summary\n",
         _md_table(summary_rows, summary_cols),
+        "\n## Skipped candidates\n",
+        _md_table(skipped_candidates, ["model", "reason"]) if skipped_candidates else "None",
         "\n## Constrained champion selection\n",
         _md_table(
             selection_rows,

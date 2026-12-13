@@ -39,31 +39,57 @@ def test_missing_or_invalid_metrics_cannot_pass():
             _constrained_champion([dict(SWEEP, model="base", ece=invalid)], [], "base")
 
 
-def test_test_labels_do_not_choose_champion(tmp_path):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        _check_holdout(tmp_path, monkeypatch)
-
-
-def _check_holdout(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def _cases():
     n = 480
     index = np.arange(n)
-    frame = pd.DataFrame({
+    return pd.DataFrame({
         "case_id": index, "source_dataset": "cfpb", "case_type": "payment",
         "event_time": pd.date_range("2023-01-01", periods=n, freq="min"),
         "route_label": "review", "risk_label": index % 3 == 0,
         "text": np.where(index % 3 == 0, "review transfer", "normal purchase"),
         "amount": index % 19,
     })
-    monkeypatch.setattr(sys, "argv", ["sweep", "--external-root", str(tmp_path),
-                                    "--input-csv", "cases.csv", "--n-thresholds", "5"])
-    def run():
+
+
+def _run_sweep(tmp_path, frame):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["sweep", "--external-root", str(tmp_path),
+                                        "--input-csv", "cases.csv", "--n-thresholds", "5"])
         frame.to_csv("cases.csv", index=False)
         main()
         return json.loads((tmp_path / "reports/model_improvement_sweep_metrics.json").read_text())
-    first = run()
+
+
+def test_test_labels_do_not_choose_champion(tmp_path):
+    frame = _cases()
+    first = _run_sweep(tmp_path, frame)
     frame.loc[360:, "risk_label"] = ~frame.loc[360:, "risk_label"]
-    second = run()
+    second = _run_sweep(tmp_path, frame)
     for key in ("constrained_champion", "constrained_champion_selection", "validation_metrics"):
         assert first[key] == second[key]
     assert first["champion_metrics"]["pr_auc"] != second["champion_metrics"]["pr_auc"]
+
+
+def test_single_class_windows_skip_only_affected_stacks(tmp_path):
+    stacks = {"score_level_stacking_text_amount", "score_level_stacking_text_safe_numeric",
+              "calibrated_stacking_text_safe_numeric"}
+    for stage, start, stop, label, expected in [
+        ("meta", 201, 244, False, stacks),
+        ("base", 0, 201, True, stacks),
+        ("calibration", 244, 288, False, {"calibrated_stacking_text_safe_numeric"}),
+    ]:
+        folder = tmp_path / stage
+        folder.mkdir()
+        frame = _cases()
+        frame.loc[start:stop - 1, "risk_label"] = label
+        result = _run_sweep(folder, frame)
+        assert {row["model"]: row["reason"] for row in result["skipped_candidates"]} == {
+            name: f"single_class_{stage}" for name in expected
+        }
+        for key in ("validation_metrics", "constrained_champion_selection", "feature_ablation_summary"):
+            evaluated = {row["model"] for row in result[key]}
+            assert {"vanilla_text_only", result["constrained_champion"]} <= evaluated
+            assert evaluated & stacks == stacks - expected
+        for name in expected:
+            assert not list(folder.rglob(f"*_{name}.joblib"))
