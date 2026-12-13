@@ -1,5 +1,7 @@
 # Model Improvement Sweep
 
+> The archived model improvement sweep used the test period to rank candidates. Its champion and improvements are exploratory. The corrected script fits stacking on training subsets and selects the champion on validation. Reproducing that sweep requires the external source data.
+
 ## Claim boundary
 
 External public-data model-improvement sweep only. No proprietary bank data, production payment logs, real customer account data, or regulatory certification.

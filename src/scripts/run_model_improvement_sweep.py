@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src.evaluation.selection_metrics import meets_baseline, rate_or, valid_rate
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -24,7 +26,6 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -392,22 +393,15 @@ def _fit_stacking(
     calibrate: bool,
     model_path: Path,
 ) -> dict[str, Any]:
-    """Fit score-level stacking without leaking the final test set.
-
-    The earlier version returned validation scores only for val_cal, which is
-    half of the validation set. Threshold selection expects y_val and val_score
-    to have the same length, so this function now returns scores for the full
-    validation frame after fitting the meta model on val_meta and the optional
-    calibrator on val_cal.
-    """
-    y_val = _labels(val)
-    stratify = y_val if len(np.unique(y_val)) > 1 else None
-    val_meta, val_cal = train_test_split(
-        val,
-        test_size=0.50,
-        random_state=random_state,
-        stratify=stratify,
-    )
+    """Fit base, meta and calibration stages on ordered training subsets."""
+    base_end, meta_end = int(len(train) * 0.70), int(len(train) * 0.85)
+    train, val_meta, val_cal = train.iloc[:base_end], train.iloc[base_end:meta_end], train.iloc[meta_end:]
+    required_windows = [("base", train), ("meta", val_meta)]
+    if calibrate:
+        required_windows.append(("calibration", val_cal))
+    for stage, window in required_windows:
+        if np.unique(_labels(window)).size < 2:
+            return {"model": name, "reason": f"single_class_{stage}"}
 
     base_models: dict[str, Any] = {}
     val_meta_scores: list[np.ndarray] = []
@@ -421,12 +415,12 @@ def _fit_stacking(
         model.fit(_features(train), _labels(train))
         base_models[base_name] = model
         val_meta_scores.append(_score_model(model, _features(val_meta)))
-        val_cal_scores.append(_score_model(model, _features(val_cal)))
+        if calibrate:
+            val_cal_scores.append(_score_model(model, _features(val_cal)))
         val_full_scores.append(_score_model(model, _features(val)))
         test_scores.append(_score_model(model, _features(test)))
 
     x_meta = np.vstack(val_meta_scores).T
-    x_cal = np.vstack(val_cal_scores).T
     x_val_full = np.vstack(val_full_scores).T
     x_test = np.vstack(test_scores).T
 
@@ -438,12 +432,12 @@ def _fit_stacking(
     )
     meta.fit(x_meta, _labels(val_meta))
 
-    val_cal_score_uncal = meta.predict_proba(x_cal)[:, 1]
     val_full_score_uncal = meta.predict_proba(x_val_full)[:, 1]
     test_score_uncal = meta.predict_proba(x_test)[:, 1]
 
     calibrator = None
-    if calibrate and len(np.unique(_labels(val_cal))) > 1:
+    if calibrate:
+        val_cal_score_uncal = meta.predict_proba(np.vstack(val_cal_scores).T)[:, 1]
         calibrator = SigmoidScoreCalibrator().fit(val_cal_score_uncal, _labels(val_cal))
         val_score = calibrator.predict_score(val_full_score_uncal)
         test_score = calibrator.predict_score(test_score_uncal)
@@ -626,13 +620,13 @@ def _constrained_champion(
         if not relevant:
             return True
         for r in relevant:
-            if r.get("pr_auc") is not None and r.get("pr_auc") < r.get(
+            if not valid_rate(r.get("pr_auc")) or r.get("pr_auc") < r.get(
                 "positive_rate", 0.0
             ):
                 return False
             if (
-                r.get("high_risk_capture") is not None
-                and r.get("high_risk_capture") < 0.35
+                not valid_rate(r.get("high_risk_capture"))
+                or r.get("high_risk_capture") < 0.35
             ):
                 return False
         return True
@@ -647,27 +641,24 @@ def _constrained_champion(
             failed = ["not_allowed_as_champion_due_to_shortcut_or_ablation_purpose"]
         else:
             checks = {
-                "pr_auc": (row["pr_auc"] or 0.0) >= (baseline["pr_auc"] or 0.0) * 0.995,
-                "roc_auc": (row["roc_auc"] or 0.0)
-                >= (baseline["roc_auc"] or 0.0) * 0.995,
-                "opt_f2": (row["opt_f2"] or 0.0) >= (baseline["opt_f2"] or 0.0) * 0.98,
-                "brier": (row["brier"] or 999.0) <= (baseline["brier"] or 999.0),
-                "ece": (row["ece"] or 999.0) <= (baseline["ece"] or 999.0),
-                "capture": (row["capacity_high_risk_capture"] or 0.0)
-                >= (baseline["capacity_high_risk_capture"] or 0.0),
-                "false_auto_clear": (row["capacity_false_auto_clear"] or 999.0)
-                <= (baseline["capacity_false_auto_clear"] or 999.0),
+                "pr_auc": meets_baseline(row, baseline, "pr_auc", fraction=0.995),
+                "roc_auc": meets_baseline(row, baseline, "roc_auc", fraction=0.995),
+                "opt_f2": meets_baseline(row, baseline, "opt_f2", fraction=0.98),
+                "brier": meets_baseline(row, baseline, "brier", lower=True),
+                "ece": meets_baseline(row, baseline, "ece", lower=True),
+                "capture": meets_baseline(row, baseline, "capacity_high_risk_capture"),
+                "false_auto_clear": meets_baseline(row, baseline, "capacity_false_auto_clear", lower=True),
                 "source_ok": source_ok(name),
             }
             eligible = all(checks.values())
             failed = [k for k, ok in checks.items() if not ok]
         score = (
-            0.25 * (row["pr_auc"] or 0.0)
-            + 0.20 * (row["opt_f2"] or 0.0)
-            + 0.20 * (row["capacity_high_risk_capture"] or 0.0)
-            - 0.20 * (row["capacity_false_auto_clear"] or 1.0)
-            - 0.10 * (row["brier"] or 1.0)
-            - 0.05 * (row["ece"] or 1.0)
+            0.25 * rate_or(row.get("pr_auc"), 0.0)
+            + 0.20 * rate_or(row.get("opt_f2"), 0.0)
+            + 0.20 * rate_or(row.get("capacity_high_risk_capture"), 0.0)
+            - 0.20 * rate_or(row.get("capacity_false_auto_clear"), 1.0)
+            - 0.10 * rate_or(row.get("brier"), 1.0)
+            - 0.05 * rate_or(row.get("ece"), 1.0)
         )
         decisions.append(
             {
@@ -681,6 +672,8 @@ def _constrained_champion(
         if eligible and score > best_score:
             best_score = score
             best_name = name
+    if not any(d["eligible"] for d in decisions):
+        raise ValueError("No eligible model with valid baseline and candidate metrics")
     return best_name, decisions
 
 
@@ -825,8 +818,6 @@ def main() -> None:
         False,
         models_dir / f"{stamp}_score_level_stacking_text_amount.joblib",
     )
-    model_outputs.append(stack_text_amount)
-    allowed_map[stack_text_amount["name"]] = True
 
     stack_text_safe = _fit_stacking(
         "score_level_stacking_text_safe_numeric",
@@ -845,8 +836,6 @@ def main() -> None:
         False,
         models_dir / f"{stamp}_score_level_stacking_text_safe_numeric.joblib",
     )
-    model_outputs.append(stack_text_safe)
-    allowed_map[stack_text_safe["name"]] = True
 
     calibrated_stack = _fit_stacking(
         "calibrated_stacking_text_safe_numeric",
@@ -865,8 +854,36 @@ def main() -> None:
         True,
         models_dir / f"{stamp}_calibrated_stacking_text_safe_numeric.joblib",
     )
-    model_outputs.append(calibrated_stack)
-    allowed_map[calibrated_stack["name"]] = True
+    skipped_candidates = []
+    for stack in (stack_text_amount, stack_text_safe, calibrated_stack):
+        if "reason" in stack:
+            skipped_candidates.append(stack)
+            continue
+        model_outputs.append(stack)
+        allowed_map[stack["name"]] = True
+
+    # Freeze the champion before scoring the held-out period.
+    validation_rows, validation_slices = [], []
+    for output in model_outputs:
+        name, score = output["name"], output["val_score"]
+        cap = _capacity_metrics(y_val, score, args.review_capacity)
+        best = _select_threshold(
+            _threshold_grid(y_val, score, args.n_thresholds, args.review_capacity),
+            args.review_capacity, "maximize_f2",
+        )
+        validation_rows.append({
+            "model": name, "allowed_champion": allowed_map[name],
+            "pr_auc": cap["pr_auc"], "roc_auc": cap["roc_auc"],
+            "brier": cap["brier"], "ece": cap["ece"], "opt_f2": best["f2"],
+            "capacity_high_risk_capture": cap["high_risk_capture"],
+            "capacity_false_auto_clear": cap["false_auto_clear"],
+        })
+        validation_slices.extend(_source_slice_eval(name, val, score, args.review_capacity))
+    champion_name, selection_rows = _constrained_champion(
+        validation_rows, validation_slices, "vanilla_text_only"
+    )
+    for decision in selection_rows:
+        decision["split"] = "validation"
 
     summary_rows = []
     threshold_rows = []
@@ -892,15 +909,12 @@ def main() -> None:
             _source_slice_eval(name, test, output["test_score"], args.review_capacity)
         )
 
-    champion_name, selection_rows = _constrained_champion(
-        summary_rows, slice_rows, "vanilla_text_only"
-    )
     baseline = next(r for r in summary_rows if r["model"] == "vanilla_text_only")
     champion = next(r for r in summary_rows if r["model"] == champion_name)
 
     if champion_name != "vanilla_text_only":
         resume_safe_claims = [
-            f"Constrained champion `{champion_name}` satisfied baseline-safety constraints against the vanilla text baseline across ranking, threshold-optimized detection, calibration, and review-capacity metrics."
+            f"Constrained champion `{champion_name}` satisfied validation constraints against the vanilla text baseline across ranking, threshold-optimized detection, calibration, and review-capacity metrics."
         ]
     else:
         resume_safe_claims = [
@@ -954,12 +968,15 @@ def main() -> None:
             "test_positive_rate": float(y_test.mean()),
         },
         "baseline_model": "vanilla_text_only",
+        "skipped_candidates": skipped_candidates,
         "constrained_champion": champion_name,
         "baseline_metrics": baseline,
         "champion_metrics": champion,
         "feature_ablation_summary": summary_rows,
         "threshold_optimization_results": threshold_rows,
         "source_slice_results": slice_rows,
+        "selection_split": "validation",
+        "validation_metrics": validation_rows,
         "constrained_champion_selection": selection_rows,
         "resume_safe_claims": resume_safe_claims,
         "claims_not_to_use": claims_not_to_use,
@@ -1012,6 +1029,8 @@ def main() -> None:
         "```json\n" + json.dumps(result["temporal_split"], indent=2) + "\n```\n",
         "## Feature ablation and calibrated stacking summary\n",
         _md_table(summary_rows, summary_cols),
+        "\n## Skipped candidates\n",
+        _md_table(skipped_candidates, ["model", "reason"]) if skipped_candidates else "None",
         "\n## Constrained champion selection\n",
         _md_table(
             selection_rows,

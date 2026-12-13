@@ -1,5 +1,7 @@
 # Model Improvement Resume Claims
 
+> The archived model improvement sweep used the test period to rank candidates. Its champion and improvements are exploratory. The corrected script fits stacking on training subsets and selects the champion on validation. Reproducing that sweep requires the external source data.
+
 ## Use these claims only if consistent with the latest report
 
 - Constrained champion `text_plus_amount_text_length` satisfied baseline-safety constraints against the vanilla text baseline across ranking, threshold-optimized detection, calibration, and review-capacity metrics.
