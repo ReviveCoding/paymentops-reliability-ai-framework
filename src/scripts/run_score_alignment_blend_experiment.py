@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src.evaluation.selection_metrics import meets_baseline, rate_or, valid_rate
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -124,11 +126,11 @@ def _metrics_at_threshold(
 
 def _objective(m: dict[str, Any]) -> float:
     return (
-        0.30 * (m.get("pr_auc") or 0.0)
-        + 0.25 * (m.get("f2") or 0.0)
-        + 0.20 * (m.get("high_risk_capture") or 0.0)
-        - 0.15 * (m.get("false_auto_clear") or 1.0)
-        - 0.10 * (m.get("brier") or 1.0)
+        0.30 * rate_or(m.get("pr_auc"), 0.0)
+        + 0.25 * rate_or(m.get("f2"), 0.0)
+        + 0.20 * rate_or(m.get("high_risk_capture"), 0.0)
+        - 0.15 * rate_or(m.get("false_auto_clear"), 1.0)
+        - 0.10 * rate_or(m.get("brier"), 1.0)
     )
 
 
@@ -373,13 +375,11 @@ def _passes_constraints(
     candidate: dict[str, Any], baseline: dict[str, Any]
 ) -> tuple[bool, list[str]]:
     checks = {
-        "pr_auc": (candidate.get("pr_auc") or 0.0) >= (baseline.get("pr_auc") or 0.0),
-        "f2": (candidate.get("f2") or 0.0) >= (baseline.get("f2") or 0.0) * 0.98,
-        "brier": (candidate.get("brier") or 999.0) <= (baseline.get("brier") or 999.0),
-        "high_risk_capture": (candidate.get("high_risk_capture") or 0.0)
-        >= (baseline.get("high_risk_capture") or 0.0),
-        "false_auto_clear": (candidate.get("false_auto_clear") or 999.0)
-        <= (baseline.get("false_auto_clear") or 999.0),
+        "pr_auc": meets_baseline(candidate, baseline, "pr_auc"),
+        "f2": meets_baseline(candidate, baseline, "f2", fraction=0.98),
+        "brier": meets_baseline(candidate, baseline, "brier", lower=True),
+        "high_risk_capture": meets_baseline(candidate, baseline, "high_risk_capture"),
+        "false_auto_clear": meets_baseline(candidate, baseline, "false_auto_clear", lower=True),
     }
     failed = [k for k, ok in checks.items() if not ok]
     return all(checks.values()), failed
@@ -434,9 +434,10 @@ def _claim_summary(
                 best_test.get("ece"), baseline_test.get("ece"), lower_is_better=True
             ),
             "high_risk_capture_point_change": (
-                best_test.get("high_risk_capture") or 0.0
-            )
-            - (baseline_test.get("high_risk_capture") or 0.0),
+                best_test["high_risk_capture"] - baseline_test["high_risk_capture"]
+                if all(valid_rate(row.get("high_risk_capture")) for row in (best_test, baseline_test))
+                else None
+            ),
             "false_auto_clear_pct_reduction": _pct_change(
                 best_test.get("false_auto_clear"),
                 baseline_test.get("false_auto_clear"),

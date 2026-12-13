@@ -22,6 +22,8 @@ On a 130,982-row future test split, the selected source-aligned router improved 
 | High-Risk Capture | 0.9223 | 0.9417 | +1.94 pts |
 | False Auto-Clear | 0.0777 | 0.0583 | -25.0% |
 
+Recomputing selection from the archived metrics with zero errors preserved leaves the source-aligned router and operational backtest winner unchanged. The archived model improvement sweep used the test period to rank candidates. Its champion and improvements are exploratory. The corrected script fits stacking on training subsets and selects the champion on validation. Reproducing that sweep requires the external source data.
+
 ## What This Project Demonstrates
 
 - Source-specific adapters for CFPB complaint narratives and IBM AML-style transaction data

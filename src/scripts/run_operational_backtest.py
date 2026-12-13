@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src.evaluation.selection_metrics import rate_or, valid_rate
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -328,11 +330,11 @@ def _metrics_for_scores(
 def _composite_score(m: dict[str, Any]) -> float:
     if m.get("status") != "PASS":
         return -1e9
-    pr_auc = m.get("pr_auc") or 0.0
-    capture = m.get("high_risk_capture") or 0.0
-    false_auto = m.get("false_auto_clear") or 1.0
-    brier = m.get("brier") or 1.0
-    f2 = m.get("f2") or 0.0
+    pr_auc = rate_or(m.get("pr_auc"), 0.0)
+    capture = rate_or(m.get("high_risk_capture"), 0.0)
+    false_auto = rate_or(m.get("false_auto_clear"), 1.0)
+    brier = rate_or(m.get("brier"), 1.0)
+    f2 = rate_or(m.get("f2"), 0.0)
     return (
         0.35 * pr_auc
         + 0.30 * capture
@@ -389,7 +391,12 @@ def _fit_evaluate_candidates(
         models[name] = model
         rows[name] = metrics
 
-    best_name = max(rows, key=lambda k: rows[k]["composite_score"])
+    eligible = [k for k, row in rows.items() if row.get("status") == "PASS"
+                and all(valid_rate(row.get(metric)) for metric in
+                        ("pr_auc", "high_risk_capture", "false_auto_clear", "brier", "f2"))]
+    if not eligible:
+        raise ValueError("No operational candidate has valid validation metrics")
+    best_name = max(eligible, key=lambda k: rows[k]["composite_score"])
     return best_name, rows, models
 
 
@@ -693,7 +700,7 @@ def main() -> None:
         random_state=args.random_state,
     )
 
-    baseline_pr_auc = candidate_metrics[champion_name].get("pr_auc") or 0.0
+    baseline_pr_auc = candidate_metrics[champion_name]["pr_auc"]
     drift_rows = _evaluate_policy_drift_triggered(
         df=df,
         train_initial=train,

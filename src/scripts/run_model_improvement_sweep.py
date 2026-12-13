@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src.evaluation.selection_metrics import meets_baseline, rate_or, valid_rate
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -24,7 +26,6 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -392,22 +393,9 @@ def _fit_stacking(
     calibrate: bool,
     model_path: Path,
 ) -> dict[str, Any]:
-    """Fit score-level stacking without leaking the final test set.
-
-    The earlier version returned validation scores only for val_cal, which is
-    half of the validation set. Threshold selection expects y_val and val_score
-    to have the same length, so this function now returns scores for the full
-    validation frame after fitting the meta model on val_meta and the optional
-    calibrator on val_cal.
-    """
-    y_val = _labels(val)
-    stratify = y_val if len(np.unique(y_val)) > 1 else None
-    val_meta, val_cal = train_test_split(
-        val,
-        test_size=0.50,
-        random_state=random_state,
-        stratify=stratify,
-    )
+    """Fit base, meta and calibration stages on ordered training subsets."""
+    base_end, meta_end = int(len(train) * 0.70), int(len(train) * 0.85)
+    train, val_meta, val_cal = train.iloc[:base_end], train.iloc[base_end:meta_end], train.iloc[meta_end:]
 
     base_models: dict[str, Any] = {}
     val_meta_scores: list[np.ndarray] = []
@@ -626,13 +614,13 @@ def _constrained_champion(
         if not relevant:
             return True
         for r in relevant:
-            if r.get("pr_auc") is not None and r.get("pr_auc") < r.get(
+            if not valid_rate(r.get("pr_auc")) or r.get("pr_auc") < r.get(
                 "positive_rate", 0.0
             ):
                 return False
             if (
-                r.get("high_risk_capture") is not None
-                and r.get("high_risk_capture") < 0.35
+                not valid_rate(r.get("high_risk_capture"))
+                or r.get("high_risk_capture") < 0.35
             ):
                 return False
         return True
@@ -647,27 +635,24 @@ def _constrained_champion(
             failed = ["not_allowed_as_champion_due_to_shortcut_or_ablation_purpose"]
         else:
             checks = {
-                "pr_auc": (row["pr_auc"] or 0.0) >= (baseline["pr_auc"] or 0.0) * 0.995,
-                "roc_auc": (row["roc_auc"] or 0.0)
-                >= (baseline["roc_auc"] or 0.0) * 0.995,
-                "opt_f2": (row["opt_f2"] or 0.0) >= (baseline["opt_f2"] or 0.0) * 0.98,
-                "brier": (row["brier"] or 999.0) <= (baseline["brier"] or 999.0),
-                "ece": (row["ece"] or 999.0) <= (baseline["ece"] or 999.0),
-                "capture": (row["capacity_high_risk_capture"] or 0.0)
-                >= (baseline["capacity_high_risk_capture"] or 0.0),
-                "false_auto_clear": (row["capacity_false_auto_clear"] or 999.0)
-                <= (baseline["capacity_false_auto_clear"] or 999.0),
+                "pr_auc": meets_baseline(row, baseline, "pr_auc", fraction=0.995),
+                "roc_auc": meets_baseline(row, baseline, "roc_auc", fraction=0.995),
+                "opt_f2": meets_baseline(row, baseline, "opt_f2", fraction=0.98),
+                "brier": meets_baseline(row, baseline, "brier", lower=True),
+                "ece": meets_baseline(row, baseline, "ece", lower=True),
+                "capture": meets_baseline(row, baseline, "capacity_high_risk_capture"),
+                "false_auto_clear": meets_baseline(row, baseline, "capacity_false_auto_clear", lower=True),
                 "source_ok": source_ok(name),
             }
             eligible = all(checks.values())
             failed = [k for k, ok in checks.items() if not ok]
         score = (
-            0.25 * (row["pr_auc"] or 0.0)
-            + 0.20 * (row["opt_f2"] or 0.0)
-            + 0.20 * (row["capacity_high_risk_capture"] or 0.0)
-            - 0.20 * (row["capacity_false_auto_clear"] or 1.0)
-            - 0.10 * (row["brier"] or 1.0)
-            - 0.05 * (row["ece"] or 1.0)
+            0.25 * rate_or(row.get("pr_auc"), 0.0)
+            + 0.20 * rate_or(row.get("opt_f2"), 0.0)
+            + 0.20 * rate_or(row.get("capacity_high_risk_capture"), 0.0)
+            - 0.20 * rate_or(row.get("capacity_false_auto_clear"), 1.0)
+            - 0.10 * rate_or(row.get("brier"), 1.0)
+            - 0.05 * rate_or(row.get("ece"), 1.0)
         )
         decisions.append(
             {
@@ -681,6 +666,8 @@ def _constrained_champion(
         if eligible and score > best_score:
             best_score = score
             best_name = name
+    if not any(d["eligible"] for d in decisions):
+        raise ValueError("No eligible model with valid baseline and candidate metrics")
     return best_name, decisions
 
 
@@ -868,6 +855,29 @@ def main() -> None:
     model_outputs.append(calibrated_stack)
     allowed_map[calibrated_stack["name"]] = True
 
+    # Freeze the champion before scoring the held-out period.
+    validation_rows, validation_slices = [], []
+    for output in model_outputs:
+        name, score = output["name"], output["val_score"]
+        cap = _capacity_metrics(y_val, score, args.review_capacity)
+        best = _select_threshold(
+            _threshold_grid(y_val, score, args.n_thresholds, args.review_capacity),
+            args.review_capacity, "maximize_f2",
+        )
+        validation_rows.append({
+            "model": name, "allowed_champion": allowed_map[name],
+            "pr_auc": cap["pr_auc"], "roc_auc": cap["roc_auc"],
+            "brier": cap["brier"], "ece": cap["ece"], "opt_f2": best["f2"],
+            "capacity_high_risk_capture": cap["high_risk_capture"],
+            "capacity_false_auto_clear": cap["false_auto_clear"],
+        })
+        validation_slices.extend(_source_slice_eval(name, val, score, args.review_capacity))
+    champion_name, selection_rows = _constrained_champion(
+        validation_rows, validation_slices, "vanilla_text_only"
+    )
+    for decision in selection_rows:
+        decision["split"] = "validation"
+
     summary_rows = []
     threshold_rows = []
     frontier_rows = []
@@ -892,15 +902,12 @@ def main() -> None:
             _source_slice_eval(name, test, output["test_score"], args.review_capacity)
         )
 
-    champion_name, selection_rows = _constrained_champion(
-        summary_rows, slice_rows, "vanilla_text_only"
-    )
     baseline = next(r for r in summary_rows if r["model"] == "vanilla_text_only")
     champion = next(r for r in summary_rows if r["model"] == champion_name)
 
     if champion_name != "vanilla_text_only":
         resume_safe_claims = [
-            f"Constrained champion `{champion_name}` satisfied baseline-safety constraints against the vanilla text baseline across ranking, threshold-optimized detection, calibration, and review-capacity metrics."
+            f"Constrained champion `{champion_name}` satisfied validation constraints against the vanilla text baseline across ranking, threshold-optimized detection, calibration, and review-capacity metrics."
         ]
     else:
         resume_safe_claims = [
@@ -960,6 +967,8 @@ def main() -> None:
         "feature_ablation_summary": summary_rows,
         "threshold_optimization_results": threshold_rows,
         "source_slice_results": slice_rows,
+        "selection_split": "validation",
+        "validation_metrics": validation_rows,
         "constrained_champion_selection": selection_rows,
         "resume_safe_claims": resume_safe_claims,
         "claims_not_to_use": claims_not_to_use,
