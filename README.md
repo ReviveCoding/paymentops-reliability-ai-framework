@@ -107,7 +107,7 @@ Expected:
 
 Run:
 
-    $env:PAYMENTOPS_EXTERNAL_DATA = "C:\Users\bjw-0\Downloads\paymentops_external_data"
+    $env:PAYMENTOPS_EXTERNAL_DATA = "$HOME\Downloads\paymentops_external_data"
     python -m src.scripts.run_score_alignment_blend_experiment --max-ibm-rows 500000 --chunk-size 100000 --max-chunks 80 --max-features 10000 --review-capacity 0.35 --n-thresholds 101
 
 Primary reports:
