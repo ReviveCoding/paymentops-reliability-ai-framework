@@ -1,0 +1,189 @@
+% Build with pdfLaTeX. All tables and references are embedded.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,mathpazo}
+\usepackage[scaled=.92]{helvet}
+\usepackage{courier,geometry,booktabs,tabularx,xcolor,graphicx,hyperref}
+\geometry{top=1.08in,bottom=1.02in,left=1.04in,right=1.04in,headheight=16pt,headsep=23pt,footskip=34pt}
+\definecolor{Ink}{HTML}{162F46}
+\definecolor{Teal}{HTML}{006E68}
+\definecolor{Mist}{HTML}{EDF5F3}
+\definecolor{Muted}{HTML}{455D6A}
+\hypersetup{pdftitle={Comparing risk scores across payment and complaint sources},pdfauthor={Jinwoo Bae},colorlinks=true,urlcolor=Teal,linkcolor=Teal,pdfdisplaydoctitle=true}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.28}
+\setlength{\tabcolsep}{4.5pt}
+\raggedbottom
+\setlength{\emergencystretch}{3em}
+\newcommand{\sub}[1]{\par\medskip{\large\bfseries\sffamily\color{Ink}#1\par}\nobreak}
+\newcommand{\kicker}[1]{{\sffamily\bfseries\small\color{Teal}#1\par}\nobreak}
+\newcommand{\chaptertitle}[2]{\newpage\pdfbookmark[0]{#2}{part\thepage}\kicker{#1}\vspace{1pt}{\raggedright\color{Ink}\sffamily\fontsize{21}{24}\selectfont\bfseries #2\par}\vspace{5pt}}
+\newcommand{\mathline}[1]{\par\begingroup
+\setlength{\fboxsep}{9pt}\sbox0{$\displaystyle #1$}
+\colorbox{Mist}{\makebox[\dimexpr\linewidth-2\fboxsep\relax][c]{\color{Ink}\ifdim\wd0>.92\linewidth\resizebox{.92\linewidth}{!}{\usebox0}\else\usebox0\fi}}\par\endgroup}
+\newcommand{\entry}[2]{\par\noindent\hangindent=2.7em\hangafter=1\makebox[2.7em][l]{\textsf{\bfseries\color{Muted}#1}}#2\par}
+\makeatletter
+\def\ps@research{\def\@oddhead{\hbox to\textwidth{\color{Teal}\rule{15pt}{3pt}\hspace{7pt}\small\sffamily\bfseries RESEARCH\hfill\color{Muted}\footnotesize paymentops-reliability-ai-framework}}
+\def\@oddfoot{\hbox to\textwidth{\sffamily\footnotesize\color{Muted}Jinwoo Bae\hfill Technical report\quad\textcolor{Teal}{\bfseries\thepage}}}
+\let\@evenhead\@oddhead\let\@evenfoot\@oddfoot}
+\makeatother
+\pagestyle{research}
+\begin{document}
+\color{Ink}
+\linespread{1.075}\selectfont
+
+
+\pdfbookmark[0]{Comparing risk scores across payment and complaint sources}{opening}
+
+\kicker{01\quad RESEARCH QUESTION}
+
+{\raggedright\fontsize{25}{28}\selectfont\sffamily\bfseries Comparing risk scores across payment and complaint sources\par}
+
+{\small\sffamily Jinwoo Bae\quad\textcolor{Muted}{25 December 2026}\par}
+
+\textcolor{Teal}{\rule{\linewidth}{.9pt}}
+
+A score of 0.2 from a complaint model need not mean the same thing as 0.2 from a transaction model. Ordering the two sources in a common queue makes that discrepancy consequential. The alignment study tests source-specific calibration under a 35\% review budget.
+
+\sub{Main finding}
+
+The source router moved 67 more positives into review. The complementary fall in automatic clearance follows from the same count. A thresholded classifier can still behave differently from the capacity-constrained queue.
+
+\sub{Selection}
+
+The combined panel contains 323,927 IBM AML-style rows and 200,000 CFPB rows. The temporal split assigns 314,356 to training, 78,589 to validation and 130,982 to test. The test set contains 3,449 positives under the project's proxy definitions.
+
+The experiment compares scaling, percentile, sigmoid and isotonic transformations and evaluates blends with a combined text logistic model. Validation selected a baseline weight of zero and a source-isotonic weight of one. The selected threshold was 0.0786. The final system therefore uses the source router alone.
+
+\medskip
+
+\par\begingroup\sffamily\footnotesize\setlength{\parskip}{0pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.36\dimexpr\linewidth-18pt\relax}>{\raggedright\arraybackslash}p{0.4\dimexpr\linewidth-18pt\relax}>{\raggedright\arraybackslash}p{0.24\dimexpr\linewidth-18pt\relax}@{}}
+\toprule
+\bfseries\color{Teal} Comparison & \bfseries\color{Teal} Endpoint & \bfseries\color{Teal} Study scope \\
+\midrule
+Combined text and aligned routing & High-risk capture at 35\% review & Temporal test \\
+\bottomrule
+\end{tabular}\par\endgroup
+
+\vfill{\small\sffamily\color{Muted}Source revision\quad\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/tree/df9d579967a40acfd8419e47ea26f01bd90c4bd8}{\texttt{df9d579967a4}}\hfill Recorded evidence \enspace 2\quad Analysis \enspace 3\quad Audit \enspace 4\par}
+
+\normalsize
+
+\chaptertitle{02\quad EVIDENCE}{Experimental record}
+
+\begingroup 
+
+\sub{Future test}
+
+\par\begingroup\sffamily\small\setlength{\parskip}{0pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.47757\dimexpr\linewidth-18pt\relax}>{\raggedright\arraybackslash}p{0.26122\dimexpr\linewidth-18pt\relax}>{\raggedright\arraybackslash}p{0.26122\dimexpr\linewidth-18pt\relax}@{}}
+\toprule
+\bfseries\color{Teal} Metric & \bfseries\color{Teal} Combined text & \bfseries\color{Teal} Aligned router \\
+\midrule
+PR-AUC & 0.1828 & 0.2103 \\
+F2 & 0.4371 & 0.4526 \\
+Brier loss & 0.0972 & 0.0224 \\
+High-risk capture & 92.23\% & 94.17\% \\
+False auto-clear & 7.77\% & 5.83\% \\
+\bottomrule
+\end{tabular}\par\endgroup
+
+The two queue rates are complements in this evaluation. Their changes describe one redistribution of high-risk cases. Using unrounded capture rates, the queue includes 3,248 positives versus 3,181, a difference of 67. Threshold recall for the router was 0.7924, which uses a different decision rule.
+
+\sub{Numerical check}
+
+\mathline{3248-3181=67,\qquad 3449-3248=201}
+
+The aligned queue leaves 201 positives outside, compared with 268 for combined text. A score can move across an absolute threshold while remaining on the same side of the review cutoff.
+
+\endgroup
+
+\chaptertitle{03\quad ANALYSIS}{When recalibration reorders a shared queue}
+
+Let $s_i$ be a source model score and $g_k$ the fitted map for source $k$. Under a common capacity $K$, the queue consists of the highest $g_{k(i)}(s_i)$ values with a fixed tie rule. Distinguish a monotone map within a source from a common map applied to all sources.
+
+\sub{Proposition}
+
+A common strictly increasing map preserves every ranking. Separate increasing maps can change the allocation even when all within-source orders remain fixed.
+
+\mathline{g_A(s_a)=\lambda s_a,\quad g_B(s_b)=s_b,\qquad g_A(s_a)<g_B(s_b)\ \Longleftrightarrow\ \lambda<s_b/s_a\quad(s_a>0).}
+
+\textbf{Derivation.} For a common map the defining inequality for strict monotonicity prevents an inversion. Take $g_A(s)=\lambda s$ for $0<\lambda\le1$ and $g_B(s)=s$. At scores 0.30 and 0.20, the order reverses for $\lambda<2/3$. A nondecreasing isotonic map may also create ties within a source.
+
+\sub{Sensitivity to assumptions}
+
+\par\begingroup\sffamily\small\setlength{\parskip}{0pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.34\dimexpr\linewidth-18pt\relax}>{\raggedright\arraybackslash}p{0.32\dimexpr\linewidth-18pt\relax}>{\raggedright\arraybackslash}p{0.34\dimexpr\linewidth-18pt\relax}@{}}
+\toprule
+\bfseries\color{Teal} Scale for source A & \bfseries\color{Teal} Mapped A & \bfseries\color{Teal} A minus B \\
+\midrule
+0.4 & 0.12 & \ensuremath{-}0.08 \\
+0.5 & 0.15 & \ensuremath{-}0.05 \\
+0.65 & 0.195 & \ensuremath{-}0.005 \\
+0.7 & 0.21 & 0.01 \\
+0.8 & 0.24 & 0.04 \\
+1 & 0.3 & 0.1 \\
+\bottomrule
+\end{tabular}\par\endgroup
+
+This two-record calculation isolates a possible rank change. The actual learned maps are piecewise constant. To attribute the gain, count positive displacements both between sources and within tied score blocks at the budget boundary.
+
+\chaptertitle{04\quad VERIFICATION}{Separating probability quality from action quality}
+
+\kicker{Audit unit\quad source and observation time}
+
+Freeze the alignment maps at validation. Compare per-source slot counts before and after pooling and verify that selected and cleared positives sum to 3,449. Compute recall at the fixed threshold in another column. Keep proxy definitions visible when interpreting cross-source comparisons.
+
+\sub{Statistical considerations}
+
+For a binary event with conditional probability $q$, consider a forecast $p$ issued before observing its realization. Conditional expected squared error decomposes into an irreducible event term and the squared discrepancy in the forecast.
+
+\mathline{E[(p-Y)^2\mid X]=q(1-q)+(p-q)^2,\qquad q=P(Y=1\mid X).}
+
+Expand $q(1-p)^2+(1-q)p^2$ and complete the square. The second term vanishes at $p=q$. A monotone transformation can preserve a ranking while changing the value of this term. Binning scores can also mask positive and negative calibration errors inside a bin.
+
+To compare probability quality, keep the cohort and its weights fixed and preserve both raw and recalibrated predictions. To compare decisions, apply the exact threshold or budget separately. If outcomes arrive late, inspect the scoring mask by forecast level. Informative missingness can change the apparent calibration even when the scoring code is correct.
+
+\sub{Reproduction}
+
+Use the recorded score-alignment command with the same source limits and capacity. Check the selected weight and threshold on validation before reading final metrics. A monotone map within each source can reorder observations across sources, so pooled ranking can improve even without finer ordering inside either source. The proxy labels do not establish confirmed misconduct.
+
+\chaptertitle{05\quad SOURCES}{Evidence and references}
+
+\sub{paymentops-reliability-ai-framework}
+
+{\small\sffamily\color{Muted}The repository links below identify the evidence revision. The additional calculations on pages 2 and 3 use the stated inputs and assumptions.\par}
+
+\begingroup\small\raggedright
+
+\entry{R1}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/README.md}{Project documentation}}
+
+\entry{R2}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/reports/28_score_alignment_blend_experiment.md}{reports/\allowbreak{}28\_\allowbreak{}score\_\allowbreak{}alignment\_\allowbreak{}blend\_\allowbreak{}experiment.md}}
+
+\entry{R3}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/reports/score_alignment_blend_metrics.json}{reports/\allowbreak{}score\_\allowbreak{}alignment\_\allowbreak{}blend\_\allowbreak{}metrics.json}}
+
+\entry{R4}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/docs/CLAIM_BOUNDARY.md}{docs/\allowbreak{}CLAIM\_\allowbreak{}BOUNDARY.md}}
+
+\endgroup
+
+\sub{Methods and data}
+
+Score calibration [M1] and probability loss [M2] measure the scale of predictions. Precision-recall evaluation [M3] uses ordering. The source-specific transformations can change how two previously separate populations share the queue.
+
+\begingroup\small\raggedright
+
+\entry{M1}{\href{https://proceedings.mlr.press/v70/guo17a.html}{Chuan Guo et al. (2017). On Calibration of Modern Neural Networks. ICML, PMLR 70.}}
+
+\entry{M2}{\href{https://journals.ametsoc.org/view/journals/mwre/78/1/1520-0493_1950_078_0001_vofeit_2_0_co_2.xml}{G. Brier (1950). Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review 78, 1-3.}}
+
+\entry{M3}{\href{https://doi.org/10.1371/journal.pone.0118432}{T. Saito and M. Rehmsmeier (2015). The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets. PLOS ONE. 10.1371/journal.pone.0118432}}
+
+\endgroup
+
+\vfill\textcolor{Teal}{\rule{\linewidth}{.5pt}}
+
+{\small\sffamily\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework}{ReviveCoding / paymentops-reliability-ai-framework}\par}
+
+\end{document}
