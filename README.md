@@ -119,3 +119,5 @@ Primary reports:
 
 Jinwoo Bae  
 GitHub: ReviveCoding
+
+[Technical report](TECHNICAL_REPORT.md)
