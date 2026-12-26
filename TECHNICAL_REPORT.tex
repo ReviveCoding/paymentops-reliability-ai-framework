@@ -16,27 +16,33 @@
 \setlength{\tabcolsep}{4.5pt}
 \raggedbottom
 \setlength{\emergencystretch}{3em}
-\newcommand{\sub}[1]{\par\medskip{\large\bfseries\sffamily\color{Ink}#1\par}\nobreak}
+\newcommand{\sub}[1]{\subsection{#1}}
 \newcommand{\kicker}[1]{{\sffamily\bfseries\small\color{Teal}#1\par}\nobreak}
-\newcommand{\chaptertitle}[2]{\newpage\pdfbookmark[0]{#2}{part\thepage}\kicker{#1}\vspace{1pt}{\raggedright\color{Ink}\sffamily\fontsize{21}{24}\selectfont\bfseries #2\par}\vspace{5pt}}
+
 \newcommand{\mathline}[1]{\par\begingroup
 \setlength{\fboxsep}{9pt}\sbox0{$\displaystyle #1$}
 \colorbox{Mist}{\makebox[\dimexpr\linewidth-2\fboxsep\relax][c]{\color{Ink}\ifdim\wd0>.92\linewidth\resizebox{.92\linewidth}{!}{\usebox0}\else\usebox0\fi}}\par\endgroup}
 \newcommand{\entry}[2]{\par\noindent\hangindent=2.7em\hangafter=1\makebox[2.7em][l]{\textsf{\bfseries\color{Muted}#1}}#2\par}
+\setcounter{secnumdepth}{1}
+\clubpenalty=7000\widowpenalty=7000\displaywidowpenalty=7000
 \makeatletter
+\renewcommand{\section}{\@startsection{section}{1}{0pt}{-2.6ex plus -.6ex minus -.1ex}{.7ex}{\raggedright\color{Ink}\LARGE\sffamily\bfseries}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{0pt}{-1.6ex plus -.2ex}{.2ex}{\raggedright\color{Teal}\large\sffamily\bfseries}}
 \def\ps@research{\def\@oddhead{\hbox to\textwidth{\color{Teal}\rule{15pt}{3pt}\hspace{7pt}\small\sffamily\bfseries RESEARCH\hfill\color{Muted}\footnotesize paymentops-reliability-ai-framework}}
 \def\@oddfoot{\hbox to\textwidth{\sffamily\footnotesize\color{Muted}Jinwoo Bae\hfill Technical report\quad\textcolor{Teal}{\bfseries\thepage}}}
 \let\@evenhead\@oddhead\let\@evenfoot\@oddfoot}
 \makeatother
 \pagestyle{research}
 \begin{document}
+
+
 \color{Ink}
 \linespread{1.075}\selectfont
 
 
 \pdfbookmark[0]{Comparing risk scores across payment and complaint sources}{opening}
 
-\kicker{01\quad RESEARCH QUESTION}
+\kicker{RESEARCH QUESTION}
 
 {\raggedright\fontsize{25}{28}\selectfont\sffamily\bfseries Comparing risk scores across payment and complaint sources\par}
 
@@ -46,11 +52,11 @@
 
 A score of 0.2 from a complaint model need not mean the same thing as 0.2 from a transaction model. Ordering the two sources in a common queue makes that discrepancy consequential. The alignment study tests source-specific calibration under a 35\% review budget.
 
-\sub{Main finding}
+\textsf{\bfseries\color{Teal}Principal finding.}\enspace
 
 The source router moved 67 more positives into review. The complementary fall in automatic clearance follows from the same count. A thresholded classifier can still behave differently from the capacity-constrained queue.
 
-\sub{Selection}
+\section{Selection}
 
 The combined panel contains 323,927 IBM AML-style rows and 200,000 CFPB rows. The temporal split assigns 314,356 to training, 78,589 to validation and 130,982 to test. The test set contains 3,449 positives under the project's proxy definitions.
 
@@ -67,11 +73,31 @@ Combined text and aligned routing & High-risk capture at 35\% review & Temporal 
 \bottomrule
 \end{tabular}\par\endgroup
 
-\vfill{\small\sffamily\color{Muted}Source revision\quad\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/tree/df9d579967a40acfd8419e47ea26f01bd90c4bd8}{\texttt{df9d579967a4}}\hfill Recorded evidence \enspace 2\quad Analysis \enspace 3\quad Audit \enspace 4\par}
+
 
 \normalsize
 
-\chaptertitle{02\quad EVIDENCE}{Experimental record}
+
+
+\section{Source-wise probability alignment}
+
+The experiment combines two populations with distinct label processes. Preserve source, event date, feature-availability time and target definition in the joined table. The counts close exactly. The 323,927 transaction and 200,000 complaint rows sum to 523,927, as do 314,356 fit, 78,589 validation and 130,982 final rows. This reconciliation checks totals. A separate identity and date audit is required to detect a duplicate row replacing a missing one.
+
+For each source consider a raw score $r$, a calibration map $g_s$ and a combined text prediction $b$. The blend weight $\alpha$ below multiplies the combined text score. Fit $g_s$ outside the final panel and select the weight on validation.
+
+\mathline{p_\alpha=\alpha b+(1-\alpha)g_s(r),\qquad 0\leq\alpha\leq1.}
+
+A sigmoid uses a fitted slope and intercept. A positive slope preserves within-source order. Isotonic regression instead minimizes squared error over nondecreasing fitted values. When adjacent estimates violate the order, a common value minimizing their pooled squared error is the sample-size-weighted mean. Differentiating their joint loss gives this result. Pooling can create ties, so even the within-source ranking metric may change.
+
+\subsection{The source-conditional Brier decomposition}
+
+Let $\eta_s(r)=P(Y=1\mid r,s)$. Conditional on score and source, expanding the square gives
+
+\mathline{E[(Y-g_s(r))^2\mid r,s]=\eta_s(r)(1-\eta_s(r))+\{g_s(r)-\eta_s(r)\}^2.}
+
+The first term is irreducible at the available information level. If a common map uses only $r$, replacing its population optimum by the source-aware optimum improves expected loss by $E[\operatorname{Var}(\eta_s(r)\mid r)]$. This follows by conditioning first on $r$ and applying the least-squares projection identity. Fitting separate maps on small source samples introduces estimation error, so a realized improvement can be smaller or negative.
+
+\section{Results for the specified comparison}
 
 \begingroup 
 
@@ -100,7 +126,51 @@ The aligned queue leaves 201 positives outside, compared with 268 for combined t
 
 \endgroup
 
-\chaptertitle{03\quad ANALYSIS}{When recalibration reorders a shared queue}
+
+
+\section{Validation choice and competing alignments}
+
+\par\begingroup\sffamily\footnotesize\setlength{\parskip}{0pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.19\dimexpr\linewidth-54pt\relax}>{\raggedright\arraybackslash}p{0.12\dimexpr\linewidth-54pt\relax}>{\raggedright\arraybackslash}p{0.14\dimexpr\linewidth-54pt\relax}>{\raggedright\arraybackslash}p{0.13\dimexpr\linewidth-54pt\relax}>{\raggedright\arraybackslash}p{0.14\dimexpr\linewidth-54pt\relax}>{\raggedright\arraybackslash}p{0.13\dimexpr\linewidth-54pt\relax}>{\raggedright\arraybackslash}p{0.15\dimexpr\linewidth-54pt\relax}@{}}
+\toprule
+\bfseries\color{Teal} Calibration & \bfseries\color{Teal} Blend & \bfseries\color{Teal} PR area & \bfseries\color{Teal} F2 & \bfseries\color{Teal} Brier & \bfseries\color{Teal} ECE & \bfseries\color{Teal} Capture \\
+\midrule
+sigmoid & 0 & 0.2190 & 0.4521 & 0.0225 & 0.0056 & 0.9420 \\
+isotonic & 0 & 0.2103 & 0.4526 & 0.0224 & 0.0064 & 0.9417 \\
+sigmoid & 0.0500 & 0.2189 & 0.4522 & 0.0223 & 0.0040 & 0.9333 \\
+isotonic & 0.0500 & 0.2216 & 0.4523 & 0.0222 & 0.0050 & 0.9307 \\
+isotonic & 0.1000 & 0.2211 & 0.4526 & 0.0224 & 0.0125 & 0.9295 \\
+sigmoid & 0.1000 & 0.2190 & 0.4521 & 0.0225 & 0.0132 & 0.9304 \\
+sigmoid & 0.2500 & 0.2200 & 0.4461 & 0.0256 & 0.0412 & 0.9261 \\
+isotonic & 0.2500 & 0.2170 & 0.4449 & 0.0256 & 0.0405 & 0.9269 \\
+\bottomrule
+\end{tabular}\par\endgroup
+
+The table uses the weight on the combined baseline. Zero indicates the unblended source-specific map. The sigmoid row reaches PR area 0.2190 and F2 of 0.4521. The selected isotonic configuration has slightly lower PR area and higher F2. Picking the larger test PR area after inspection would replace the prespecified objective. The reported thresholds also differ, 0.0492 and 0.0786.
+
+\subsection{The queue and threshold define different actions}
+
+With 3,449 positives in 130,982 rows the base rate is 2.6332\%. A 35\% random review would capture approximately 1,207 positives in expectation. With 3,248 captured, the aligned queue obtains roughly 2.69 times that random share. It leaves 201 positives outside review against 268 for the combined score, a reduction of one quarter.
+
+The threshold metric counts every case exceeding the selected score cutoff. For precision $P$ and recall $R$, $F_2=5PR/(4P+R)$. It assigns more weight to recall and has no fixed queue size. In contrast, a 35\% workload implies about 45,844 positions depending on integer rounding. The final precision of that queue is roughly 7.09\%. Comparing it with threshold precision without naming the two workloads would hide this change in policy.
+
+\subsection{Source-level checks after alignment}
+
+Recalculate the two-by-two table for each source before summing. Report each source's share of reviewed cases, positive fraction and missed positives. A pooled capture increase of 67 could coexist with a decline in one source if the other contributed a larger gain. Aggregate metrics alone cannot identify the direction within each source. Proxy labels also limit the interpretation of captured cases as actionable investigations.
+
+\section{Testing a change in the source mixture}
+
+For a score bin $b$ write $u_{sb}$ for its share within source $s$ at the reference date and $v_{sb}$ for the new share. Let $a_s$ and $c_s$ be the old and new source proportions. Adding and subtracting a standardized time slice gives
+
+\mathline{\sum_s c_s v_{sb}-\sum_s a_su_{sb}=\sum_s(c_s-a_s)u_{sb}+\sum_s c_s(v_{sb}-u_{sb}).}
+
+The first term can move pooled calibration even if every source is stable. The second holds the current mix fixed and compares distributions within source. This split is exact at the level of bin probabilities. A nonlinear divergence calculated from pooled probabilities does not generally equal the sum of the source-specific divergences.
+
+The repository's separate monitoring check has 201 reference rows and 87 current rows. Its weighted population stability indices are 0.905 for score and 0.781 for amount. The check uses a local threshold of 1.00. Passing that test verifies the small-sample configuration. The earlier policy frontier also uses a different capacity of 45\% and a residual score at temperature 1.00. Neither operating point supplies a second holdout for the 35\% alignment decision.
+
+For a repeat study freeze the bin edges on the reference interval, record newly empty bins and state any smoothing constant used inside logarithms. Compare the standardized mix with the actual mix before fitting a replacement calibrator. A refit motivated solely by a change in the proportion of complaints may degrade stable predictions within each population.
+
+\section{When recalibration reorders a shared queue}
 
 Let $s_i$ be a source model score and $g_k$ the fitted map for source $k$. Under a common capacity $K$, the queue consists of the highest $g_{k(i)}(s_i)$ values with a fixed tie rule. Distinguish a monotone map within a source from a common map applied to all sources.
 
@@ -130,33 +200,27 @@ A common strictly increasing map preserves every ranking. Separate increasing ma
 
 This two-record calculation isolates a possible rank change. The actual learned maps are piecewise constant. To attribute the gain, count positive displacements both between sources and within tied score blocks at the budget boundary.
 
-\chaptertitle{04\quad VERIFICATION}{Separating probability quality from action quality}
+
+
+\section{Reproducing the comparison}
 
 \kicker{Audit unit\quad source and observation time}
 
 Freeze the alignment maps at validation. Compare per-source slot counts before and after pooling and verify that selected and cleared positives sum to 3,449. Compute recall at the fixed threshold in another column. Keep proxy definitions visible when interpreting cross-source comparisons.
 
-\sub{Statistical considerations}
-
-For a binary event with conditional probability $q$, consider a forecast $p$ issued before observing its realization. Conditional expected squared error decomposes into an irreducible event term and the squared discrepancy in the forecast.
-
-\mathline{E[(p-Y)^2\mid X]=q(1-q)+(p-q)^2,\qquad q=P(Y=1\mid X).}
-
-Expand $q(1-p)^2+(1-q)p^2$ and complete the square. The second term vanishes at $p=q$. A monotone transformation can preserve a ranking while changing the value of this term. Binning scores can also mask positive and negative calibration errors inside a bin.
-
-To compare probability quality, keep the cohort and its weights fixed and preserve both raw and recalibrated predictions. To compare decisions, apply the exact threshold or budget separately. If outcomes arrive late, inspect the scoring mask by forecast level. Informative missingness can change the apparent calibration even when the scoring code is correct.
-
 \sub{Reproduction}
 
 Use the recorded score-alignment command with the same source limits and capacity. Check the selected weight and threshold on validation before reading final metrics. A monotone map within each source can reorder observations across sources, so pooled ranking can improve even without finer ordering inside either source. The proxy labels do not establish confirmed misconduct.
 
-\chaptertitle{05\quad SOURCES}{Evidence and references}
 
-\sub{paymentops-reliability-ai-framework}
 
-{\small\sffamily\color{Muted}The repository links below identify the evidence revision. The additional calculations on pages 2 and 3 use the stated inputs and assumptions.\par}
+\section{Study records and references}
+
+\subsection{Source files at the evidence revision}
 
 \begingroup\small\raggedright
+
+
 
 \entry{R1}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/README.md}{Project documentation}}
 
@@ -166,13 +230,29 @@ Use the recorded score-alignment command with the same source limits and capacit
 
 \entry{R4}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/docs/CLAIM_BOUNDARY.md}{docs/\allowbreak{}CLAIM\_\allowbreak{}BOUNDARY.md}}
 
+
+
+\entry{E1}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/reports/27_source_specific_aml_behavior_experiment.md}{reports/\allowbreak{}27\_\allowbreak{}source\_\allowbreak{}specific\_\allowbreak{}aml\_\allowbreak{}behavior\_\allowbreak{}experiment.md}}
+
+\entry{E2}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/reports/10_operating_policy_frontier.md}{reports/\allowbreak{}10\_\allowbreak{}operating\_\allowbreak{}policy\_\allowbreak{}frontier.md}}
+
+\entry{E3}{\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework/blob/df9d579967a40acfd8419e47ea26f01bd90c4bd8/reports/16_temporal_drift_backtest.md}{reports/\allowbreak{}16\_\allowbreak{}temporal\_\allowbreak{}drift\_\allowbreak{}backtest.md}}
+
 \endgroup
 
-\sub{Methods and data}
+\subsection{Methods and data}
+
+
 
 Score calibration [M1] and probability loss [M2] measure the scale of predictions. Precision-recall evaluation [M3] uses ordering. The source-specific transformations can change how two previously separate populations share the queue.
 
+
+
+\textsf{\color{Teal}[S1]} The population Brier identity specifies what can be gained from source information under a proper scoring rule.
+
 \begingroup\small\raggedright
+
+
 
 \entry{M1}{\href{https://proceedings.mlr.press/v70/guo17a.html}{Chuan Guo et al. (2017). On Calibration of Modern Neural Networks. ICML, PMLR 70.}}
 
@@ -180,9 +260,15 @@ Score calibration [M1] and probability loss [M2] measure the scale of prediction
 
 \entry{M3}{\href{https://doi.org/10.1371/journal.pone.0118432}{T. Saito and M. Rehmsmeier (2015). The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets. PLOS ONE. 10.1371/journal.pone.0118432}}
 
+
+
+\entry{S1}{\href{https://doi.org/10.1198/016214506000001437}{Tilmann Gneiting and Adrian E. Raftery (2007). Strictly proper scoring rules, prediction, and estimation. Journal of the American Statistical Association 102, 359-378.}}
+
 \endgroup
 
-\vfill\textcolor{Teal}{\rule{\linewidth}{.5pt}}
+\medskip\textcolor{Teal}{\rule{\linewidth}{.5pt}}
+
+
 
 {\small\sffamily\href{https://github.com/ReviveCoding/paymentops-reliability-ai-framework}{ReviveCoding / paymentops-reliability-ai-framework}\par}
 
