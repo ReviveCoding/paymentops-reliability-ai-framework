@@ -10,7 +10,7 @@ Reliability-oriented PaymentOps risk-routing framework with source-wise calibrat
 
 ## Key Results
 
-On a 130,982-row future test split, the selected source-aligned router improved over a combined text baseline:
+The future test split contained 3,449 proxy positives among 130,982 CFPB and IBM AML rows. The router calibrated scores separately by source before ranking both sources in a common queue. At a 35% review budget, high-risk capture rose from 92.23% for the combined text baseline to 94.17% for the router.
 
 | Metric | Combined Text Baseline | Source-Aligned Router | Change |
 |---|---:|---:|---:|
