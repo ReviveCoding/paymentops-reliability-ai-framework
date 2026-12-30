@@ -2,13 +2,11 @@
 
 How should a review team compare a consumer complaint with a suspicious transaction? The router calibrates CFPB and IBM AML scores separately, then ranks both sources in a single queue under one review budget.
 
-This project uses external public/proxy CFPB and IBM AML-style datasets only. It does not use proprietary bank data, production payment logs, real customer account data, JPMC data, or regulatory certification artifacts.
-
-A separate historical model sweep ranked candidates on the test period. Its gains are exploratory. The corrected procedure selects the model on validation data. [Evaluation scope](CLAIM_BOUNDARY.md)
+This project uses external public/proxy CFPB and IBM AML-style datasets only. It does not use proprietary bank data, production payment logs, real customer account data, JPMC data, or regulatory certification artifacts. [Evaluation scope](CLAIM_BOUNDARY.md)
 
 ## Key Results
 
-The future test split contained 3,449 proxy positives among 130,982 CFPB and IBM AML rows. At a 35% review budget, high-risk capture rose from 92.23% for the combined text baseline to 94.17% for the router.
+At a 35% review budget, the router captured 3,248 of 3,449 proxy positives (94.17%) versus 3,181 (92.23%) for the combined text model. That put 67 additional positives in the review queue on the same 130,982 held-out records. [Score alignment results](reports/28_score_alignment_blend_experiment.md)
 
 | Metric | Combined Text Baseline | Source-Aligned Router | Change |
 |---|---:|---:|---:|
