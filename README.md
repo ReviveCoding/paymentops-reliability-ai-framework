@@ -1,16 +1,14 @@
 ﻿# PaymentOps Reliability AI Framework
 
-A local-runnable financial AI reliability framework for PaymentOps-style risk routing, AML transaction behavior modeling, source-wise score calibration, review-capacity evaluation, retraining simulation, and governance-ready model validation.
+How should a review team compare a consumer complaint with a suspicious transaction? The router calibrates CFPB and IBM AML scores separately, then ranks both sources in a single queue under one review budget.
 
 This project uses external public/proxy CFPB and IBM AML-style datasets only. It does not use proprietary bank data, production payment logs, real customer account data, JPMC data, or regulatory certification artifacts.
 
-## Repository Description
-
-Reliability-oriented PaymentOps risk-routing framework with source-wise calibration, AML behavior modeling, and review-capacity evaluation.
+A separate historical model sweep ranked candidates on the test period. Its gains are exploratory. The corrected procedure selects the model on validation data. [Evaluation scope](CLAIM_BOUNDARY.md)
 
 ## Key Results
 
-The future test split contained 3,449 proxy positives among 130,982 CFPB and IBM AML rows. The router calibrated scores separately by source before ranking both sources in a common queue. At a 35% review budget, high-risk capture rose from 92.23% for the combined text baseline to 94.17% for the router.
+The future test split contained 3,449 proxy positives among 130,982 CFPB and IBM AML rows. At a 35% review budget, high-risk capture rose from 92.23% for the combined text baseline to 94.17% for the router.
 
 | Metric | Combined Text Baseline | Source-Aligned Router | Change |
 |---|---:|---:|---:|
